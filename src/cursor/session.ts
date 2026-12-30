@@ -282,10 +282,23 @@ export async function* runTurn(opts: RunTurnOptions): AsyncGenerator<TurnEvent> 
         const a = ex.mcpArgs;
         const args: Record<string, unknown> = {};
         for (const [key, raw] of Object.entries(a.args ?? {})) args[key] = decodeArgValue(raw);
+        // Cursor's model may call a declared tool through a dynamic namespace, and
+        // the server then reports name="<namespace>-<tool>" (e.g. "openai-terminal",
+        // "hermes-terminal"). OpenAI clients know the tool by its bare declared name.
+        const declared = new Set(opts.tools.map((t) => t.toolName || t.name));
+        const rawName = String(a.name ?? a.toolName ?? "unknown");
+        let toolName = String(a.toolName ?? "");
+        if (!toolName || !declared.has(toolName)) {
+          const dash = rawName.indexOf("-");
+          const suffix = dash >= 0 ? rawName.slice(dash + 1) : rawName;
+          if (declared.has(rawName)) toolName = rawName;
+          else if (declared.has(suffix)) toolName = suffix;
+          else if (!toolName) toolName = rawName;
+        }
         push({
           type: "tool_call",
           id: safeToolCallId(a.toolCallId),
-          name: String(a.name ?? a.toolName ?? "unknown"),
+          name: toolName || rawName,
           args,
         });
         // Hand control back to the caller — it owns tool execution.
